@@ -7,8 +7,9 @@ const dbConn = mysql.createPool({
   user: process.env.DB_USER || 'root',
   password: process.env.DB_PASSWORD || '',
   database: process.env.DB_NAME || 'uniengage',
-  dateStrings: true, //DATE and TIME columns come back as plain text
+  dateStrings: true,
   connectionLimit: 10,
+  ssl: process.env.DB_SSL === 'true' ? { minVersion: 'TLSv1.2', rejectUnauthorized: true } : undefined,
 });
 
 dbConn.getConnection(function (err, connection) {
