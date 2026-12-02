@@ -5,7 +5,7 @@ const { httpError, sendError, str, localToday } = require('../helpers/util.helpe
 
 const CATEGORIES = ['curriculum', 'cocurricular', 'social', 'seminar', 'workshop', 'cultural', 'competition'];
 
-//returns { error } or { value } so the controller can stop on the first problem
+
 function validate(b, isNew) {
   const a = {
     title: str(b.title),
@@ -57,7 +57,7 @@ exports.update = function (req, res) {
   });
 };
 
-//participants and feedback for the organization that owns the activity
+
 exports.manage = function (req, res) {
   const id = req.params.id;
   Activity.findOwned(id, req.session.user.id, function (err, found) {
