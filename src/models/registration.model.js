@@ -1,41 +1,10 @@
-'use strict';
-const dbConn = require('../../config/db.config');
-const { transaction } = require('../helpers/db.helper');
-const { httpError } = require('../helpers/util.helper');
-
-var Registration = {};
-
-//register a student. The activity row is locked (FOR UPDATE) so two students
-//cannot take the last spot at the same time.
-Registration.create = function (activityId, studentId, today, result) {
-  transaction(function (conn, done) {
-    conn.query('SELECT capacity, event_date FROM activities WHERE id = ? FOR UPDATE', [activityId], function (err, rows) {
-      if (err) return done(err);
-      if (!rows.length) return done(httpError(404, 'Activity not found.'));
-      if (rows[0].event_date < today) return done(httpError(400, 'This activity has already ended.'));
-      conn.query('SELECT COUNT(*) AS n FROM registrations WHERE activity_id = ?', [activityId], function (err, cnt) {
-        if (err) return done(err);
-        if (cnt[0].n >= rows[0].capacity) return done(httpError(409, 'Sorry, this activity just filled up.'));
-        conn.query('INSERT INTO registrations (activity_id, student_id) VALUES (?,?)', [activityId, studentId], function (err) {
-          if (err && err.code === 'ER_DUP_ENTRY') return done(httpError(409, 'You are already registered.'));
-          if (err) return done(err);
-          done(null, true);
-        });
-      });
-    });
-  }, result);
-};
-
-//cancel a registration (used by the student and by the organization)
-Registration.delete = function (activityId, studentId, result) {
-  dbConn.query('DELETE FROM registrations WHERE activity_id = ? AND student_id = ?', [activityId, studentId], function (err, res) {
-    if (err) {
-      console.log('error: ', err);
-      result(err, null);
-    } else {
-      result(null, res);
-    }
-  });
-};
-
-module.exports = Registration;
+const {query}=require('../helpers/db.helper');
+// single statement, so the limit is checked as the row is inserted
+exports.add=(user,activity)=>query(`INSERT INTO registrations (user_id,activity_id)
+ SELECT ?,a.id FROM activities a WHERE a.id=? AND a.event_date>=CURDATE()
+ AND (SELECT COUNT(*) FROM registrations r WHERE r.activity_id=a.id)<a.seats`,[user,activity]);
+exports.remove=(user,activity)=>query('DELETE FROM registrations WHERE user_id=? AND activity_id=?',[user,activity]);
+exports.has=async(user,activity)=>!!(await query('SELECT 1 FROM registrations WHERE user_id=? AND activity_id=?',[user,activity]))[0];
+exports.mine=user=>query(`SELECT a.id,a.title,a.event_date,a.start_time,a.venue,a.event_date<CURDATE() past,
+ DATEDIFF(a.event_date,CURDATE()) days FROM registrations r JOIN activities a ON a.id=r.activity_id WHERE r.user_id=? ORDER BY a.event_date`,[user]);
+exports.participants=activity=>query('SELECT u.id,u.name,u.student_id,u.email FROM registrations r JOIN users u ON u.id=r.user_id WHERE r.activity_id=?',[activity]);

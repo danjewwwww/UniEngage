@@ -1,0 +1,17 @@
+const r=require('express').Router();
+const {login,role}=require('../middleware/auth.middleware'),{wrap}=require('../helpers/util.helper');
+const c=n=>require(`../controllers/${n}.controller`);
+const auth=c('auth'),state=c('state'),act=c('activity'),reg=c('registration'),fb=c('feedback'),org=c('organization');
+const s=role('student'),o=role('organizer');
+r.post('/register',wrap(auth.register));r.post('/login',wrap(auth.login));r.post('/logout',wrap(auth.logout));
+r.put('/me',login,wrap(auth.me));r.put('/organization/organizers/:member',o,wrap(org.editMember));
+r.get('/state',login,wrap(state.get));
+r.get('/activities',login,wrap(act.list));r.get('/activities/:id',login,wrap(act.show));
+r.post('/activities',o,wrap(act.create));r.put('/activities/:id',o,wrap(act.update));r.delete('/activities/:id',o,wrap(act.remove));
+r.post('/activities/:id/register',s,wrap(reg.join));r.delete('/activities/:id/register',s,wrap(reg.cancel));
+r.get('/activities/:id/participants',o,wrap(reg.participants));r.delete('/activities/:id/participants/:user',o,wrap(reg.kick));
+r.post('/activities/:id/feedback',s,wrap(fb.add));r.get('/activities/:id/feedback',o,wrap(fb.list));
+r.get('/organizations',wrap(org.list));r.get('/organizations/:id/organizers',wrap(org.members));
+r.put('/organization',o,wrap(org.update));r.post('/organization/organizers',o,wrap(org.addMember));r.delete('/organization/organizers/:member',o,wrap(org.removeMember));
+r.post('/organizations/:id/follow',s,wrap(org.follow));r.delete('/organizations/:id/follow',s,wrap(org.unfollow));
+module.exports=r;

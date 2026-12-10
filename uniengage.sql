@@ -1,197 +1,69 @@
--- UniEngage database for XAMPP (MariaDB) / MySQL 8.
--- Import this in phpMyAdmin: Import tab > Choose File > Go.
--- WARNING: it drops and recreates the uniengage tables, so re-importing resets all data.
-CREATE DATABASE IF NOT EXISTS uniengage CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
-USE uniengage;
-
-SET FOREIGN_KEY_CHECKS = 0;
-DROP TABLE IF EXISTS feedback, registrations, org_members, org_follows, activities, organizations, students, users;
-SET FOREIGN_KEY_CHECKS = 1;
-
-CREATE TABLE users (
-  id            INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-  role          ENUM('student', 'org') NOT NULL,
-  email         VARCHAR(190) NOT NULL UNIQUE,
-  password_hash VARCHAR(100) NOT NULL,
-  created_at    TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-);
-
-CREATE TABLE students (
-  user_id    INT UNSIGNED PRIMARY KEY,
-  full_name  VARCHAR(120) NOT NULL,
-  student_no VARCHAR(30)  NOT NULL UNIQUE,
-  program    VARCHAR(120) NULL,
-  FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE
-);
-
-CREATE TABLE organizations (
-  id           INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-  user_id      INT UNSIGNED NULL UNIQUE,
-  name         VARCHAR(120) NOT NULL,
-  type         VARCHAR(60)  NOT NULL,
-  description  TEXT NULL,
-  officer      VARCHAR(120) NULL,
-  base_members INT UNSIGNED NOT NULL DEFAULT 0,
-  FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE SET NULL
-);
-
-CREATE TABLE activities (
-  id          INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-  org_id      INT UNSIGNED NOT NULL,
-  title       VARCHAR(200) NOT NULL,
-  category    ENUM('curriculum','cocurricular','social','seminar','workshop','cultural','competition') NOT NULL,
-  event_date  DATE NOT NULL,
-  start_time  TIME NOT NULL,
-  venue       VARCHAR(160) NOT NULL,
-  capacity    INT UNSIGNED NOT NULL,
-  description TEXT NOT NULL,
-  created_at  TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-  INDEX idx_date (event_date),
-  INDEX idx_category (category),
-  FOREIGN KEY (org_id) REFERENCES organizations (id) ON DELETE CASCADE
-);
-
-CREATE TABLE registrations (
-  activity_id INT UNSIGNED NOT NULL,
-  student_id  INT UNSIGNED NOT NULL,
-  created_at  TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-  PRIMARY KEY (activity_id, student_id),
-  FOREIGN KEY (activity_id) REFERENCES activities (id) ON DELETE CASCADE,
-  FOREIGN KEY (student_id)  REFERENCES students (user_id) ON DELETE CASCADE
-);
-
-CREATE TABLE org_follows (
-  student_id INT UNSIGNED NOT NULL,
-  org_id     INT UNSIGNED NOT NULL,
-  PRIMARY KEY (student_id, org_id),
-  FOREIGN KEY (student_id) REFERENCES students (user_id) ON DELETE CASCADE,
-  FOREIGN KEY (org_id)     REFERENCES organizations (id) ON DELETE CASCADE
-);
-
-CREATE TABLE org_members (
-  student_id INT UNSIGNED NOT NULL,
-  org_id     INT UNSIGNED NOT NULL,
-  PRIMARY KEY (student_id, org_id),
-  FOREIGN KEY (student_id) REFERENCES students (user_id) ON DELETE CASCADE,
-  FOREIGN KEY (org_id)     REFERENCES organizations (id) ON DELETE CASCADE
-);
-
-CREATE TABLE feedback (
-  activity_id INT UNSIGNED NOT NULL,
-  student_id  INT UNSIGNED NOT NULL,
-  rating      TINYINT UNSIGNED NOT NULL,
-  comment     VARCHAR(1000) NULL,
-  created_at  TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-  PRIMARY KEY (activity_id, student_id),
-  CONSTRAINT chk_rating CHECK (rating BETWEEN 1 AND 5),
-  FOREIGN KEY (activity_id) REFERENCES activities (id) ON DELETE CASCADE,
-  FOREIGN KEY (student_id)  REFERENCES students (user_id) ON DELETE CASCADE
-);
-
--- ---------------------------------------------------------------
--- Sample data. Every account below has the password: password123
--- ---------------------------------------------------------------
-SET @pw = '$2a$10$7yQ7600Sio7xWPxetboBR.GqUHHxC8/IR/TB5u5w2lE60vYs3uW12';
-
-INSERT INTO users (role, email, password_hash) VALUES
-  ('org',     'cssociety@university.edu',     @pw),
-  ('student', 'juan.delacruz@university.edu', @pw);
-
-CREATE TEMPORARY TABLE nums (n INT);
-INSERT INTO nums (n)
-SELECT a.i + b.i * 10 + 1
-FROM (SELECT 0 i UNION ALL SELECT 1 UNION ALL SELECT 2 UNION ALL SELECT 3 UNION ALL SELECT 4 UNION ALL SELECT 5
-      UNION ALL SELECT 6 UNION ALL SELECT 7 UNION ALL SELECT 8 UNION ALL SELECT 9) a
-CROSS JOIN (SELECT 0 i UNION ALL SELECT 1 UNION ALL SELECT 2 UNION ALL SELECT 3) b;
-
--- 40 sample students (student1@university.edu ... student40@university.edu)
-INSERT INTO users (role, email, password_hash)
-SELECT 'student', CONCAT('student', n, '@university.edu'), @pw FROM nums ORDER BY n;
-
-INSERT INTO students (user_id, full_name, student_no, program) VALUES
-  ((SELECT id FROM users WHERE email = 'juan.delacruz@university.edu'), 'Juan Dela Cruz', '2024-00123', 'BS Computer Science');
-
-INSERT INTO students (user_id, full_name, student_no, program)
-SELECT u.id,
-       CONCAT(ELT(MOD(nums.n, 10) + 1, 'Maria', 'Jose', 'Ana', 'Paolo', 'Bea', 'Miguel', 'Carla', 'Rafael', 'Isabel', 'Gabriel'),
-              ' ',
-              ELT(MOD(nums.n * 5, 14) + 1, 'Santos', 'Reyes', 'Cruz', 'Bautista', 'Ocampo', 'Garcia', 'Mendoza', 'Torres',
-                  'Flores', 'Ramos', 'Aquino', 'Castillo', 'Villanueva', 'Navarro')),
-       CONCAT('2024-', 1000 + nums.n),
-       'BS Information Technology'
-FROM nums JOIN users u ON u.email = CONCAT('student', nums.n, '@university.edu');
-
-INSERT INTO organizations (user_id, name, type, description, officer, base_members) VALUES
-  (NULL, 'Student Council', 'Student Government', 'Represents the student body and runs leadership programs, assemblies and campus-wide drives.', NULL, 412),
-  (NULL, 'Sports Club', 'Sports', 'Intramurals, varsity tryouts and weekly open gyms across basketball, volleyball and football.', NULL, 268),
-  ((SELECT id FROM users WHERE email = 'cssociety@university.edu'), 'CS Society', 'Academic', 'Workshops, hackathons and study groups for computer science and IT students.', 'Ana Reyes', 190),
-  (NULL, 'Cybersecurity Guild', 'Academic', 'Capture-the-flag practice, security talks and certification study sessions.', NULL, 86),
-  (NULL, 'Cultural Dance Troupe', 'Arts & Culture', 'Folk and contemporary dance performances at campus and city festivals.', NULL, 74),
-  (NULL, 'Debate Society', 'Academic', 'Weekly parliamentary debate practice and inter-university tournaments.', NULL, 58),
-  (NULL, 'Entrepreneurs'' Circle', 'Professional', 'Startup talks, pitch nights and mentoring from alumni founders.', NULL, 121),
-  (NULL, 'Chem Dept.', 'Department', 'Review sessions and lab-safety activities run by the Chemistry Department.', NULL, 0);
-
--- Activities are dated relative to the day you import this file
-CREATE TEMPORARY TABLE seed_acts (
-  org VARCHAR(120), title VARCHAR(200), category VARCHAR(20), days_off INT, start_time VARCHAR(5),
-  venue VARCHAR(160), capacity INT, taken INT, descr TEXT
-);
-INSERT INTO seed_acts VALUES
-  ('Student Council', 'Leadership & Governance Seminar', 'seminar', 2, '09:00', 'AVR Hall', 150, 40, 'A half-day seminar on student governance, ethical leadership and how to run a successful organization. Open to all year levels. Certificates are given to attendees who stay for the full program.'),
-  ('Sports Club', 'Intramurals Opening Ceremony', 'social', 4, '15:00', 'Main Gym', 400, 40, 'Parade of colleges, opening game and the lighting of the torch. Wear your college colors.'),
-  ('CS Society', 'Intro to UX Research Workshop', 'workshop', 9, '13:00', 'Rm 302', 40, 34, 'Hands-on session on interviews, usability tests and turning notes into insights. Bring a laptop.'),
-  ('Chem Dept.', 'General Chemistry Review Session', 'curriculum', 12, '10:00', 'Sci Bldg 4', 60, 27, 'Problem-solving review for the midterm covering stoichiometry, gases and thermochemistry.'),
-  ('Student Council', 'Org Fair: Meet the Clubs', 'cocurricular', 14, '11:00', 'Covered Court', 500, 40, 'Booths from more than 40 student organizations. Sign up, ask questions and join on the spot.'),
-  ('Entrepreneurs'' Circle', 'Career Talk: Life After Graduation', 'seminar', 17, '14:00', 'AVR Hall', 200, 40, 'Alumni from tech, finance and public service share how they landed their first jobs.'),
-  ('CS Society', 'Campus Hackathon 2026', 'competition', 21, '08:00', 'Innovation Lab', 60, 40, 'A 24-hour hackathon in teams of four. Theme: tools for campus life. Meals provided.'),
-  ('Cultural Dance Troupe', 'Cultural Night: Sayaw ng Bayan', 'cultural', 23, '18:00', 'Open Theater', 250, 40, 'An evening of folk dances, music and food booths from regional student groups.'),
-  ('Cybersecurity Guild', 'Capture the Flag Training', 'workshop', 6, '16:00', 'Lab 2', 30, 30, 'Beginner-friendly CTF practice covering web basics and cryptography puzzles.'),
-  ('Debate Society', 'Inter-College Debate Cup', 'competition', 27, '09:00', 'Moot Court', 48, 20, 'Parliamentary format, 8 teams. Register as a team of three.'),
-  ('Entrepreneurs'' Circle', 'Pitch Night: Startup Basics', 'seminar', -3, '18:00', 'Rm 210', 80, 30, 'Founders shared lessons on validating an idea before writing a line of code.'),
-  ('Student Council', 'Study Skills Workshop', 'workshop', -9, '13:00', 'Library Annex', 50, 30, 'Time management, note-taking and exam strategies.'),
-  ('Sports Club', 'Fun Run for Scholars', 'social', -14, '06:00', 'Oval', 300, 40, 'A 5K fun run to raise funds for the scholars fund.'),
-  ('CS Society', 'Data Structures Peer Tutoring', 'curriculum', -20, '15:00', 'Rm 305', 40, 28, 'Small-group tutoring on trees, graphs and complexity.');
-
-INSERT INTO activities (org_id, title, category, event_date, start_time, venue, capacity, description)
-SELECT o.id, x.title, x.category, CURDATE() + INTERVAL x.days_off DAY, x.start_time, x.venue, x.capacity, x.descr
-FROM seed_acts x JOIN organizations o ON o.name = x.org;
-
--- sample students fill the first N spots of each activity
-INSERT INTO registrations (activity_id, student_id)
-SELECT a.id, s.user_id
-FROM seed_acts x
-JOIN activities a ON a.title = x.title
-JOIN students s ON s.student_no <> '2024-00123' AND CAST(SUBSTRING(s.student_no, 6) AS UNSIGNED) - 1000 <= x.taken;
-
--- Juan Dela Cruz: two past activities and two upcoming ones
-INSERT INTO registrations (activity_id, student_id)
-SELECT a.id, j.user_id FROM activities a JOIN students j ON j.student_no = '2024-00123'
-WHERE a.title IN ('Pitch Night: Startup Basics', 'Study Skills Workshop', 'Leadership & Governance Seminar', 'Intro to UX Research Workshop');
-
-CREATE TEMPORARY TABLE seed_fb (n INT, rating INT, comment VARCHAR(200));
-INSERT INTO seed_fb VALUES
-  (1, 5, 'Clear and practical. The templates were useful.'), (2, 4, 'Good speakers, a bit short on time.'),
-  (3, 5, 'Loved it, please hold more of these.'), (4, 3, 'Venue was too warm, content was fine.'), (5, 4, 'Well organized.');
-
-INSERT INTO feedback (activity_id, student_id, rating, comment)
-SELECT a.id, s.user_id, f.rating, f.comment
-FROM activities a
-JOIN seed_fb f
-JOIN students s ON CAST(SUBSTRING(s.student_no, 6) AS UNSIGNED) - 1000 = f.n AND s.student_no <> '2024-00123'
-WHERE a.event_date < CURDATE();
-
-INSERT INTO feedback (activity_id, student_id, rating, comment)
-SELECT a.id, j.user_id, 4, 'Helpful tips for finals week.'
-FROM activities a JOIN students j ON j.student_no = '2024-00123' WHERE a.title = 'Study Skills Workshop';
-
-INSERT INTO org_follows (student_id, org_id)
-SELECT j.user_id, o.id FROM students j JOIN organizations o
-  ON o.name IN ('Student Council', 'CS Society', 'Sports Club', 'Cybersecurity Guild', 'Debate Society', 'Entrepreneurs'' Circle', 'Cultural Dance Troupe')
-WHERE j.student_no = '2024-00123';
-
-INSERT INTO org_members (student_id, org_id)
-SELECT j.user_id, o.id FROM students j JOIN organizations o ON o.name = 'CS Society' WHERE j.student_no = '2024-00123';
-
-DROP TEMPORARY TABLE nums;
-DROP TEMPORARY TABLE seed_acts;
-DROP TEMPORARY TABLE seed_fb;
+DROP DATABASE IF EXISTS uniengage; CREATE DATABASE uniengage; USE uniengage;
+CREATE TABLE organizations(id INT AUTO_INCREMENT PRIMARY KEY,name VARCHAR(100) UNIQUE NOT NULL,type VARCHAR(60),listed TINYINT DEFAULT 1,tagline VARCHAR(200),about TEXT,vision TEXT,mission TEXT,office VARCHAR(200),link VARCHAR(200),contact VARCHAR(120));
+CREATE TABLE users(id INT AUTO_INCREMENT PRIMARY KEY,name VARCHAR(80) NOT NULL,email VARCHAR(120) UNIQUE NOT NULL,password VARCHAR(100) NOT NULL,role ENUM('student','organizer') NOT NULL,student_id VARCHAR(20),position VARCHAR(60),program VARCHAR(80),year_level VARCHAR(30),organization_id INT,FOREIGN KEY(organization_id) REFERENCES organizations(id));
+CREATE TABLE organizers(id INT AUTO_INCREMENT PRIMARY KEY,organization_id INT NOT NULL,name VARCHAR(80),role VARCHAR(60),FOREIGN KEY(organization_id) REFERENCES organizations(id) ON DELETE CASCADE);
+CREATE TABLE activities(id INT AUTO_INCREMENT PRIMARY KEY,organization_id INT NOT NULL,title VARCHAR(80),category ENUM('Curriculum','Co-Curricular','Social','Seminar','Workshop','Cultural','Competition'),event_date DATE,start_time TIME,end_time TIME,venue VARCHAR(80),description TEXT,seats INT,crew TEXT,FOREIGN KEY(organization_id) REFERENCES organizations(id));
+CREATE TABLE registrations(user_id INT,activity_id INT,PRIMARY KEY(user_id,activity_id),FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE,FOREIGN KEY(activity_id) REFERENCES activities(id) ON DELETE CASCADE);
+CREATE TABLE feedback(user_id INT,activity_id INT,rating TINYINT,comment VARCHAR(500),PRIMARY KEY(user_id,activity_id),FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE,FOREIGN KEY(activity_id) REFERENCES activities(id) ON DELETE CASCADE);
+CREATE TABLE follows(user_id INT,organization_id INT,PRIMARY KEY(user_id,organization_id),FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE,FOREIGN KEY(organization_id) REFERENCES organizations(id) ON DELETE CASCADE);
+CREATE TABLE categories(name VARCHAR(30) PRIMARY KEY);
+INSERT INTO categories VALUES ('Curriculum'),('Co-Curricular'),('Social'),('Seminar'),('Workshop'),('Cultural'),('Competition');
+INSERT INTO organizations(id,name,type) VALUES (1,'DCISM','Academic / Department');
+INSERT INTO organizations(id,name,type) VALUES (2,'CISCO','Academic / Department');
+INSERT INTO organizations(id,name,type) VALUES (3,'Microsoft Student Community - SC','Academic / Department');
+INSERT INTO organizations(id,name,type) VALUES (4,'GDGoC-USC','Academic / Department');
+INSERT INTO organizations(id,name,type) VALUES (5,'USC Warrior''s Arena','Academic / Department');
+INSERT INTO organizations(id,name,type) VALUES (6,'Student Council','Academic / Department');
+INSERT INTO organizations(id,name,type) VALUES (7,'Cultural Arts Guild','Academic / Department');
+INSERT INTO organizations(id,name,type) VALUES (8,'Varsity Sports Council','Academic / Department');
+INSERT INTO organizers(organization_id,name,role) VALUES (2,'Maria Santos','President');
+INSERT INTO organizers(organization_id,name,role) VALUES (2,'Daniel Ortiz','Vice President');
+INSERT INTO organizers(organization_id,name,role) VALUES (2,'Rina Flores','Events Head');
+INSERT INTO organizers(organization_id,name,role) VALUES (2,'Paolo Gomez','Secretary');
+INSERT INTO organizers(organization_id,name,role) VALUES (1,'Liza Fernandez','President');
+INSERT INTO organizers(organization_id,name,role) VALUES (1,'Kevin Uy','Vice President');
+INSERT INTO organizers(organization_id,name,role) VALUES (1,'Grace Lim','Events Head');
+INSERT INTO organizers(organization_id,name,role) VALUES (1,'Mark Villareal','Secretary');
+INSERT INTO organizers(organization_id,name,role) VALUES (3,'Joshua Chua','President');
+INSERT INTO organizers(organization_id,name,role) VALUES (3,'Andrea Sy','Vice President');
+INSERT INTO organizers(organization_id,name,role) VALUES (3,'Nico Ramirez','Events Head');
+INSERT INTO organizers(organization_id,name,role) VALUES (3,'Faith Dela Cruz','Secretary');
+INSERT INTO organizers(organization_id,name,role) VALUES (4,'Adrian Go','President');
+INSERT INTO organizers(organization_id,name,role) VALUES (4,'Kyla Navarro','Vice President');
+INSERT INTO organizers(organization_id,name,role) VALUES (4,'Sean Ybañez','Events Head');
+INSERT INTO organizers(organization_id,name,role) VALUES (4,'Trisha Ong','Secretary');
+INSERT INTO organizers(organization_id,name,role) VALUES (5,'Miguel Abellana','President');
+INSERT INTO organizers(organization_id,name,role) VALUES (5,'Hannah Cabrera','Vice President');
+INSERT INTO organizers(organization_id,name,role) VALUES (5,'Luis Pacaña','Events Head');
+INSERT INTO organizers(organization_id,name,role) VALUES (5,'Joy Alcantara','Secretary');
+INSERT INTO organizers(organization_id,name,role) VALUES (6,'Patricia Osmeña','President');
+INSERT INTO organizers(organization_id,name,role) VALUES (6,'Rafael Tiu','Vice President');
+INSERT INTO organizers(organization_id,name,role) VALUES (6,'Denise Montecillo','Events Head');
+INSERT INTO organizers(organization_id,name,role) VALUES (6,'Carl Jumamoy','Secretary');
+INSERT INTO organizers(organization_id,name,role) VALUES (7,'Sofia Rosales','President');
+INSERT INTO organizers(organization_id,name,role) VALUES (7,'Gabriel Enriquez','Vice President');
+INSERT INTO organizers(organization_id,name,role) VALUES (7,'Mara Quijano','Events Head');
+INSERT INTO organizers(organization_id,name,role) VALUES (7,'Ian Borromeo','Secretary');
+INSERT INTO organizers(organization_id,name,role) VALUES (8,'Anton Veloso','President');
+INSERT INTO organizers(organization_id,name,role) VALUES (8,'Czarina Yap','Vice President');
+INSERT INTO organizers(organization_id,name,role) VALUES (8,'Dominic Sanchez','Events Head');
+INSERT INTO organizers(organization_id,name,role) VALUES (8,'Ella Cortes','Secretary');
+INSERT INTO activities(id,organization_id,title,category,event_date,start_time,end_time,venue,description,seats) VALUES (1,1,'OOP Campus Exhibit 2026','Curriculum',CURDATE()+INTERVAL 27 DAY,'09:00','16:30','Bunzel Building, 4th Floor / Lobby','Student projects from the CIS 2103 Object Oriented Programming classes, built around the four pillars of OOP. Open to all students and faculty. The exhibit runs on December 9 and 10, from 9:00 AM to 4:30 PM each day.',300);
+INSERT INTO activities(id,organization_id,title,category,event_date,start_time,end_time,venue,description,seats) VALUES (2,3,'Mini Demo Fair 2026','Co-Curricular',CURDATE()+INTERVAL 2 DAY,'15:00','17:00','USC Talamban Campus, LB486TC','Show off a passion project, explore new tech ideas, or just watch live demos from fellow students. A joint event of Microsoft Student Community - SC and CISCO, open to all USC students.',80);
+INSERT INTO activities(id,organization_id,title,category,event_date,start_time,end_time,venue,description,seats) VALUES (3,5,'Warriors Arena Committee Workshop: Productions','Workshop',CURDATE()+INTERVAL 9 DAY,'10:30','15:00','LB448 CISCO Laboratory, Lawrence Bunzel Building, USC–Talamban Campus','A workshop day for the Productions Committee, with talks from invited speakers. Co-organized with CISCO.',40);
+INSERT INTO activities(id,organization_id,title,category,event_date,start_time,end_time,venue,description,seats) VALUES (4,2,'Finals Week Tutorial: Programming I & II','Curriculum',CURDATE()+INTERVAL 16 DAY,'20:00','22:00','Online','Online review session for Programming I and II before exam week, run by CISCO. Bring your IDE and your questions.',150);
+INSERT INTO activities(id,organization_id,title,category,event_date,start_time,end_time,venue,description,seats) VALUES (5,2,'Finals Week Tutorial: Data Structures & Algorithms','Curriculum',CURDATE()+INTERVAL 16 DAY,'19:00','23:00','Online','Online DSA tutorial session before exam week, run by CISCO.',150);
+INSERT INTO activities(id,organization_id,title,category,event_date,start_time,end_time,venue,description,seats) VALUES (6,2,'St. Carlo Acutis Feast Celebration','Social',CURDATE()+INTERVAL -31 DAY,'09:00','12:00','St. Joseph Freinademetz and St. Arnold Janssen Church','A feast-day celebration for DCISM students and faculty, starting with Holy Mass at 9:00 AM, followed by fellowship and a boodle fight. Pre-registration was required, and the first 250 registrants were accommodated.',250);
+INSERT INTO activities(id,organization_id,title,category,event_date,start_time,end_time,venue,description,seats) VALUES (7,4,'Safe Space Pitch Event','Workshop',CURDATE()+INTERVAL -27 DAY,'13:00','17:00','SMED AVR','USC teams of 3 to 5 pitched capstone or startup ideas in a no-elimination setting and got one-on-one feedback from mentors and founders. Presented with StellarPH. Doors opened at 12:30 PM.',120);
+INSERT INTO activities(id,organization_id,title,category,event_date,start_time,end_time,venue,description,seats) VALUES (8,1,'Career Talk: Life After Graduation','Seminar',CURDATE()+INTERVAL 6 DAY,'14:00','16:00','AVR Hall','Alumni share how they landed their first jobs, what interviews were like, and what they wish they had learned earlier. Includes an open Q&A.',120);
+INSERT INTO activities(id,organization_id,title,category,event_date,start_time,end_time,venue,description,seats) VALUES (9,8,'Intramurals Opening Ceremony','Social',CURDATE()+INTERVAL 8 DAY,'15:00','18:00','Main Gym','Parade of teams, opening games, and the torch lighting that kicks off intramurals week.',400);
+INSERT INTO activities(id,organization_id,title,category,event_date,start_time,end_time,venue,description,seats) VALUES (10,7,'Kultura Night 2026','Cultural',CURDATE()+INTERVAL 15 DAY,'18:00','21:00','Open Grounds','An evening of traditional dances, music, and food from student groups, with a short cultural exchange booth fair before the show.',350);
+INSERT INTO activities(id,organization_id,title,category,event_date,start_time,end_time,venue,description,seats) VALUES (11,4,'Build for Campus Hackathon','Competition',CURDATE()+INTERVAL 23 DAY,'08:00','20:00','Bunzel Building, Computer Lab','Teams of four build a working prototype that solves a campus problem in one day. Mentors are on hand and the top three teams get prizes.',60);
+INSERT INTO activities(id,organization_id,title,category,event_date,start_time,end_time,venue,description,seats) VALUES (12,3,'Intro to UX Research Workshop','Workshop',CURDATE()+INTERVAL 12 DAY,'13:00','16:00','Rm 302','Learn interviews, usability tests, and how to turn findings into design decisions. Bring a laptop.',40);
+INSERT INTO activities(id,organization_id,title,category,event_date,start_time,end_time,venue,description,seats) VALUES (13,6,'Leadership & Governance Seminar','Seminar',CURDATE()+INTERVAL 20 DAY,'09:00','12:00','AVR Hall','A half-day seminar on practical leadership for student officers, with guest speakers and a hands-on segment on running effective meetings.',80);
+INSERT INTO activities(id,organization_id,title,category,event_date,start_time,end_time,venue,description,seats) VALUES (14,6,'Org Fair: Meet the Clubs','Co-Curricular',CURDATE()+INTERVAL 4 DAY,'11:00','16:00','Covered Court','Meet officers from recognized organizations, ask questions, and sign up on the spot.',500);
+INSERT INTO activities(id,organization_id,title,category,event_date,start_time,end_time,venue,description,seats) VALUES (15,4,'Cybersecurity Basics Workshop','Workshop',CURDATE()+INTERVAL 26 DAY,'13:00','16:00','LB448 CISCO Laboratory','Passwords, phishing, and safe browsing, taught with live demos you can try on your own laptop.',40);
+INSERT INTO activities(id,organization_id,title,category,event_date,start_time,end_time,venue,description,seats) VALUES (16,6,'Freshman Welcome Social','Social',CURDATE()+INTERVAL -38 DAY,'16:00','19:00','Main Gym','Games, snacks, and a chance to meet your batchmates.',300);
+INSERT INTO activities(id,organization_id,title,category,event_date,start_time,end_time,venue,description,seats) VALUES (17,6,'Inter-Department Debate Cup','Competition',CURDATE()+INTERVAL -19 DAY,'09:00','15:00','AVR Hall','Departments went head to head in a single-elimination debate on campus issues.',150);
+INSERT INTO users(name,email,password,role,student_id,position,organization_id) VALUES ('Maria Santos','organizer@uniengage.edu','$2a$10$YoWWVBJCFjc6skSEJEvWduwGYfI8XPpSJs3UOjFL9MRTjllWKOafK','organizer',NULL,'President',1),('Demo Student','student@uniengage.edu','$2a$10$/eEHk25PScjIMy/1N3qvo.Sv1XPy2XS7YXlwu4aogyiKDuvWHeqNa','student','2024-12345',NULL,NULL);
+INSERT INTO registrations VALUES (2,2),(2,3),(2,16);

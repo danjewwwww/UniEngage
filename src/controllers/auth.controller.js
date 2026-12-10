@@ -1,76 +1,39 @@
-'use strict';
-const bcrypt = require('bcryptjs');
-const User = require('../models/user.model');
-const { httpError, sendError, str, emailOk } = require('../helpers/util.helper');
-
-//register a student or an organization
-exports.register = function (req, res) {
-  const b = req.body;
-  const role = b.role === 'org' ? 'org' : 'student';
-  const email = str(b.email).toLowerCase();
-  const name = str(b.name);
-  const password = String(b.password || '');
-
-  if (!name) return sendError(res, httpError(400, role === 'org' ? 'Enter the organization name.' : 'Enter your full name.', 'name'));
-  if (!emailOk(email)) return sendError(res, httpError(400, 'Enter a valid email address.', 'email'));
-  if (password.length < 8) return sendError(res, httpError(400, 'Use at least 8 characters.', 'pw'));
-  if (role === 'org' && !str(b.officer)) return sendError(res, httpError(400, 'Enter the officer in charge.', 'officer'));
-  if (role === 'student' && !str(b.studentNo)) return sendError(res, httpError(400, 'Enter your student ID.', 'sid'));
-
-  bcrypt.hash(password, 10, function (err, passwordHash) {
-    if (err) return sendError(res, err);
-
-    const done = function (err, user) {
-      if (err && err.code === 'ER_DUP_ENTRY') {
-        const isStudentNo = /student_no/.test(err.message);
-        return sendError(res, httpError(409, isStudentNo ? 'That student ID is already registered.' : 'An account with this email already exists.', isStudentNo ? 'sid' : 'email'));
-      }
-      if (err) return sendError(res, err);
-      req.session.regenerate(function (err) {
-        if (err) return sendError(res, err);
-        req.session.user = user;
-        res.status(201).json({ user: user });
-      });
-    };
-
-    if (role === 'student') {
-      User.createStudent({ name: name, email: email, passwordHash: passwordHash, studentNo: str(b.studentNo), program: str(b.program) || null }, done);
-    } else {
-      User.createOrganization({ name: name, email: email, passwordHash: passwordHash, type: str(b.type) || 'Community', officer: str(b.officer) }, done);
-    }
-  });
+const bcrypt=require('bcryptjs');
+const users=require('../models/user.model'),orgs=require('../models/organization.model');
+const {query}=require('../helpers/db.helper');
+const {fail,need}=require('../helpers/util.helper');
+const sign=(req,u)=>new Promise(ok=>req.session.regenerate(()=>{
+  req.session.user={id:u.id,name:u.name,email:u.email,role:u.role,org:u.organization_id};ok(req.session.user)}));
+exports.register=async(req,res)=>{
+  const b=req.body,org=b.role==='organizer';
+  need(b,['name','email','password',...(org?['position']:['student_id'])]);
+  if(b.password.length<6)throw fail(400,'Password needs 6 or more characters');
+  if(await users.byEmail(b.email))throw fail(409,'Email already registered');
+  let orgId=null,isNew=false;
+  if(org){
+    if(b.organization_id){if(!await orgs.one(b.organization_id))throw fail(404,'Organization not found');orgId=b.organization_id}
+    else{need(b,['organization_name','type']);
+      if((await orgs.all()).some(o=>o.name.toLowerCase()===b.organization_name.trim().toLowerCase()))throw fail(409,'That organization is already listed');
+      orgId=(await orgs.create({name:b.organization_name.trim(),type:b.type,listed:0})).insertId;isNew=true}
+  }
+  const u={name:b.name,email:b.email,password:await bcrypt.hash(b.password,10),role:org?'organizer':'student',
+    student_id:org?null:b.student_id,position:org?b.position:null,organization_id:orgId};
+  u.id=(await users.create(u)).insertId;
+  if(isNew)await orgs.addMember({organization_id:orgId,name:b.name,role:b.position});
+  res.status(201).json(await sign(req,u));
 };
-
-exports.login = function (req, res) {
-  const email = str(req.body.email).toLowerCase();
-  const password = String(req.body.password || '');
-  const role = req.body.role === 'org' ? 'org' : 'student';
-  const wrong = httpError(401, 'Email or password is incorrect for this account type.');
-
-  User.findByEmail(email, role, function (err, row) {
-    if (err) return sendError(res, err);
-    if (!row) return sendError(res, wrong); //same message for unknown email and wrong password
-    bcrypt.compare(password, row.password_hash, function (err, same) {
-      if (err) return sendError(res, err);
-      if (!same) return sendError(res, wrong);
-      const user = role === 'student'
-        ? { id: row.id, role: role, name: row.full_name, email: row.email, studentNo: row.student_no }
-        : { id: row.id, role: role, name: row.org_name, email: row.email, orgId: row.org_id };
-      req.session.regenerate(function (err) {
-        if (err) return sendError(res, err);
-        req.session.user = user;
-        res.json({ user: user });
-      });
-    });
-  });
+exports.login=async(req,res)=>{
+  need(req.body,['email','password']);
+  const u=await users.byEmail(req.body.email);
+  if(!u||!await bcrypt.compare(String(req.body.password),u.password))throw fail(401,'Wrong email or password');
+  res.json(await sign(req,u));
 };
-
-exports.logout = function (req, res) {
-  req.session.destroy(function () {
-    res.json({ ok: true });
-  });
+exports.me=async(req,res)=>{
+  const b=req.body,s=req.session.user;
+  if(s.role==='student')await query('UPDATE users SET student_id=?,program=?,year_level=? WHERE id=?',[b.id,b.program,b.year,s.id]);
+  else{need(b,['name','position']);
+    await query('UPDATE users SET name=?,position=? WHERE id=?',[b.name,b.position,s.id]);
+    await query('UPDATE organizations SET type=? WHERE id=? AND listed=0',[b.type,s.org])}
+  res.json({ok:true});
 };
-
-exports.me = function (req, res) {
-  res.json({ user: req.session.user || null });
-};
+exports.logout=async(req,res)=>req.session.destroy(()=>res.json({ok:true}));
