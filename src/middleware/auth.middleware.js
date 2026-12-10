@@ -1,16 +1,2 @@
-'use strict';
-
-exports.requireAuth = function (req, res, next) {
-  if (!req.session.user) return res.status(401).json({ error: 'Please log in.' });
-  next();
-};
-
-//role is 'student' or 'org'
-exports.requireRole = function (role) {
-  return function (req, res, next) {
-    if (!req.session.user || req.session.user.role !== role) {
-      return res.status(403).json({ error: 'You do not have access to this.' });
-    }
-    next();
-  };
-};
+exports.login=(req,res,next)=>req.session.user?next():res.status(401).json({error:'Log in first'});
+exports.role=r=>[exports.login,(req,res,next)=>req.session.user.role===r?next():res.status(403).json({error:`For ${r} accounts only`})];
